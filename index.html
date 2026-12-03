@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>es105 · Guerras Tribales Estadísticas</title>
+<style>
+:root{--bg:#eef1ee;--card:#fff;--ink:#1b2626;--mut:#5d6b6a;--line:#d3dad7;--acc:#1f6f6b;--hot:#b3472b}
+@media(prefers-color-scheme:dark){:root{--bg:#121a1a;--card:#1a2424;--ink:#e6efed;--mut:#93a5a2;--line:#2b3837;--acc:#5fc2bb;--hot:#f08a6a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Georgia,"Times New Roman",serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:780px;margin:0 auto;padding:16px}
+h1{font-size:1.6rem;margin:.3em 0 .1em}
+h2{font-size:1.1rem;margin:1.5em 0 .5em}
+a{color:var(--acc)}
+.sub{color:var(--mut);font-size:.9rem}
+input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.tabs{display:flex;gap:6px;margin:14px 0}
+.tabs button,.m button,.pager button{font:inherit;padding:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px}
+.tabs button{flex:1}
+.tabs button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:normal;font-size:.85rem}
+.pos{color:var(--acc)}.neg{color:var(--hot)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0}
+.grid div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.grid b{display:block;font-size:1.2rem}
+.m{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}.m button{padding:6px 12px}
+.m button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.pager{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+.pager button{padding:6px 16px}
+.back{display:inline-block;margin-bottom:8px}
+svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Guerras Tribales · es105</h1>
+<p class="sub" id="info">Cargando…</p>
+<div id="lista">
+  <input id="q" type="search" placeholder="Buscar jugador o tribu" autocomplete="off">
+  <div class="tabs">
+    <button id="tp" aria-pressed="true">Jugadores</button>
+    <button id="tt" aria-pressed="false">Tribus</button>
+    <button id="tc" aria-pressed="false">Conquistas</button>
+  </div>
+  <div id="out"></div>
+</div>
+<div id="det" hidden></div>
+<p class="sub" style="margin-top:2em">Datos archivados del mundo es105. No oficial.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n).toLocaleString("es-ES");
+const dt=s=>new Date(s*1000).toLocaleString("es-ES",{timeZone:"Europe/Madrid",day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let DB,VIL=null,mode="p",page=0;const PS=50;
+const last=o=>o.s[o.s.length-1];
+const T=i=>DB.t[i];
+const tribe=id=>id==="0"?null:DB.tribes[id];
+const plink=id=>id==="0"?"<span class=sub>(abandonado)</span>":DB.players[id]?`<a href="#p${id}">${esc(DB.players[id].n)}</a>`:"#"+id;
+const tlink=id=>{const t=tribe(id);return t?`<a href="#t${id}">${esc(t.tag)}</a>`:"—"};
+const vlabel=id=>VIL&&VIL[id]?`${esc(VIL[id][0])} (${VIL[id][1]}|${VIL[id][2]})`:"aldea "+id;
+const sg=v=>`<span class="${v>0?"pos":v<0?"neg":""}">${v>0?"+":""}${fmt(v)}</span>`;
+
+fetch("data/datos.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  DB=d;const n=d.t.length;
+  $("info").textContent=`Registro desde ${dt(d.t[0])} · ${n} capturas · última ${dt(d.t[n-1])} (hora de Madrid)`;
+  route();
+}).catch(()=>{$("info").textContent="No se encontró data/datos.json. Ejecuta la acción «Guardar datos es105» en GitHub."});
+function loadVil(){if(VIL)return;fetch("data/aldeas.json").then(r=>r.json()).then(v=>{VIL=v;route()}).catch(()=>{VIL={}})}
+
+function setMode(m){mode=m;page=0;location.hash="";["p","t","c"].forEach(x=>$("t"+x).setAttribute("aria-pressed",x===m));render()}
+$("tp").onclick=()=>setMode("p");$("tt").onclick=()=>setMode("t");$("tc").onclick=()=>setMode("c");
+$("q").oninput=()=>{page=0;render()};
+window.onhashchange=route;
+
+function route(){
+  if(!DB)return;const h=location.hash.slice(1),id=h.slice(1);
+  if(h[0]==="p"&&DB.players[id]){$("lista").hidden=true;$("det").hidden=false;showP(id);loadVil()}
+  else if(h[0]==="t"&&DB.tribes[id]){$("lista").hidden=true;$("det").hidden=false;showT(id);loadVil()}
+  else{$("det").hidden=true;$("lista").hidden=false;render()}
+}
+function pager(tot){const pages=Math.max(1,Math.ceil(tot/PS));
+  return `<div class="pager"><button id="prev" ${page<=0?"disabled":""}>‹</button><span class="sub">${page+1} / ${pages} · ${fmt(tot)}</span><button id="next" ${page>=pages-1?"disabled":""}>›</button></div>`}
+
+function render(){
+  if(!DB||$("lista").hidden)return;const q=$("q").value.trim().toLowerCase();let h="";
+  if(mode==="c"){
+    let c=DB.conquers.slice().reverse();
+    if(q)c=c.filter(x=>((DB.players[x[2]]?.n||"")+" "+(DB.players[x[3]]?.n||"")).toLowerCase().includes(q));
+    const tot=c.length;c=c.slice(page*PS,page*PS+PS);
+    h=`<div class="wrap"><table><tr><th>Fecha</th><th>Nuevo dueño</th><th>Anterior</th></tr>`+c.map(x=>`<tr><td>${dt(x[1])}</td><td>${plink(x[2])}</td><td>${plink(x[3])}</td></tr>`).join("")+`</table></div>`+pager(tot);
+  }else{
+    let rows=Object.entries(mode==="p"?DB.players:DB.tribes).filter(([id,o])=>o.s.length&&o.r>0);
+    rows.sort((a,b)=>a[1].r-b[1].r);
+    if(q)rows=rows.filter(([id,o])=>(o.n+" "+(o.tag||"")).toLowerCase().includes(q));
+    const tot=rows.length;rows=rows.slice(page*PS,page*PS+PS);
+    h=`<div class="wrap"><table><tr><th>Rango</th><th>${mode==="p"?"Jugador":"Tribu"}</th><th>Puntos</th><th>Pueblos</th></tr>`+
+    rows.map(([id,o])=>{const s=last(o);return `<tr><td>${o.r}</td><td style="text-align:left"><a href="#${mode}${id}">${esc(o.n)}</a>${mode==="p"&&o.a!=="0"?` <span class="sub">[${esc(tribe(o.a)?.tag||"")}]</span>`:mode==="t"?` <span class="sub">[${esc(o.tag)}]</span>`:""}</td><td>${fmt(s[1])}</td><td>${fmt(s[2])}</td></tr>`}).join("")+`</table></div>`+pager(tot);
+  }
+  $("out").innerHTML=h;
+  const pr=$("prev"),nx=$("next");if(pr)pr.onclick=()=>{page--;render()};if(nx)nx.onclick=()=>{page++;render()};
+}
+
+function conqTable(list,id,members){
+  if(!list.length)return `<p class="sub">Sin conquistas registradas todavía.</p>`;
+  const isMine=x=>members?members.has(x):x===id;
+  return `<div class="wrap"><table><tr><th>Fecha</th><th>Tipo</th><th>Aldea</th><th>De</th><th>A</th></tr>`+
+  list.slice().reverse().slice(0,60).map(x=>{const gan=isMine(x[2]);return `<tr><td>${dt(x[1])}</td><td class="${gan?"pos":"neg"}">${gan?"Conquista":"Pérdida"}</td><td>${vlabel(x[0])}</td><td>${plink(x[3])}</td><td>${plink(x[2])}</td></tr>`}).join("")+`</table></div>`;
+}
+function changes(o,names){
+  const s=o.s;
+  return `<div class="wrap"><table><tr><th>Captura</th><th>Puntos</th><th>Cambio</th><th>Pueblos</th>${names}</tr>`+
+  s.map((r,i)=>[r,s[i-1]]).reverse().slice(0,40).map(([r,p])=>`<tr><td>${dt(T(r[0]))}</td><td>${fmt(r[1])}</td><td>${p?sg(r[1]-p[1]):"<span class=sub>inicio</span>"}</td><td>${fmt(r[2])}</td>${r.length>4?`<td>${fmt(r[3])}</td><td>${fmt(r[4])}</td>`:`<td>${fmt(r[3])}</td>`}</tr>`).join("")+`</table></div>`;
+}
+let metric=1;
+function chart(o,metrics,id){
+  const s=o.s;if(s.length<2)return `<p class="sub">La gráfica aparecerá cuando haya cambios registrados. Se guarda una nueva entrada cada vez que cambian los datos.</p>`;
+  const btn=`<div class="m">${metrics.map(m=>`<button data-m="${m[0]}" aria-pressed="${m[0]===metric}">${m[1]}</button>`).join("")}</div>`;
+  const W=700,H=260,P=48,xs=s.map(r=>T(r[0])),ys=s.map(r=>r[metric]);
+  const xe=Math.max(T(DB.t.length-1),xs[xs.length-1]),x0=xs[0];let y0=Math.min(...ys),y1=Math.max(...ys);if(y0===y1){y0-=1;y1+=1}
+  const X=v=>P+(v-x0)/(xe-x0||1)*(W-P-8),Y=v=>H-26-(v-y0)/(y1-y0)*(H-26-10);
+  let pts=[];ys.forEach((y,k)=>{if(k)pts.push(X(xs[k]).toFixed(1)+","+Y(ys[k-1]).toFixed(1));pts.push(X(xs[k]).toFixed(1)+","+Y(y).toFixed(1))});
+  pts.push(X(xe).toFixed(1)+","+Y(ys[ys.length-1]).toFixed(1));
+  return btn+`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución"><polyline points="${pts.join(" ")}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>
+  <g fill="var(--mut)" font-size="12" font-family="inherit"><text x="${P-6}" y="16" text-anchor="end">${fmt(y1)}</text><text x="${P-6}" y="${H-26}" text-anchor="end">${fmt(y0)}</text><text x="${P}" y="${H-8}">${dt(x0)}</text><text x="${W-8}" y="${H-8}" text-anchor="end">${dt(xe)}</text></g></svg>`;
+}
+function wire(id,fn){$("det").querySelectorAll(".m button").forEach(b=>b.onclick=()=>{metric=+b.dataset.m;fn(id)})}
+
+function showP(id){
+  const o=DB.players[id],L=last(o),F=o.s[0],t=tribe(o.a);
+  const cq=DB.conquers.filter(x=>x[2]===id||x[3]===id);
+  const vs=VIL?Object.entries(VIL).filter(([k,v])=>v[3]===id).sort((a,b)=>b[1][1]-a[1][1]):null;
+  $("det").innerHTML=`<a class="back" href="#">‹ Volver</a><h1 style="margin-top:0">${esc(o.n)}</h1>
+  <p class="sub">Tribu: ${t?`<a href="#t${o.a}">${esc(t.n)} [${esc(t.tag)}]</a>`:"sin tribu"}</p>
+  <div class="grid"><div>Rango<b>${o.r}</b></div><div>Puntos<b>${fmt(L[1])}</b></div><div>Pueblos<b>${fmt(L[2])}</b></div><div>Adv. vencidos atacando<b>${fmt(L[3])}</b></div><div>Adv. vencidos defendiendo<b>${fmt(L[4])}</b></div></div>
+  <p class="sub">Desde el inicio del registro: puntos ${sg(L[1]-F[1])} · pueblos ${sg(L[2]-F[2])} · ataque ${sg(L[3]-F[3])} · defensa ${sg(L[4]-F[4])}</p>
+  <h2>Evolución</h2>${chart(o,[[1,"Puntos"],[2,"Pueblos"],[3,"Ataque"],[4,"Defensa"]],id)}
+  <h2>Cambios de puntos (con hora)</h2>${changes(o,"<th>Ataque</th><th>Defensa</th>")}
+  <h2>Conquistas y pérdidas</h2>${conqTable(cq,id)}
+  <h2>Pueblos actuales${vs?` (${vs.length})`:""}</h2>${vs?(vs.length?`<div class="wrap"><table><tr><th>Pueblo</th><th>Coord.</th><th>Puntos</th></tr>${vs.map(([k,v])=>`<tr><td>${esc(v[0])}</td><td>${v[1]}|${v[2]}</td><td>${fmt(v[4]??"")}</td></tr>`).join("")}</table></div>`:`<p class="sub">Sin pueblos.</p>`):`<p class="sub">Cargando…</p>`}
+  ${o.h&&o.h.length?`<h2>Cambios de tribu</h2><div class="wrap"><table><tr><th>Fecha</th><th>De</th><th>A</th></tr>${o.h.map(h=>`<tr><td>${dt(T(h[0]))}</td><td>${tlink(h[1])}</td><td>${tlink(h[2])}</td></tr>`).join("")}</table></div>`:""}`;
+  wire(id,showP);window.scrollTo(0,0);
+}
+function showT(id){
+  const o=DB.tribes[id],L=last(o),F=o.s[0];
+  const mem=Object.entries(DB.players).filter(([k,p])=>p.a===id).sort((a,b)=>a[1].r-b[1].r);
+  const ids=new Set(mem.map(m=>m[0]));
+  const cq=DB.conquers.filter(x=>ids.has(x[2])||ids.has(x[3]));
+  $("det").innerHTML=`<a class="back" href="#">‹ Volver</a><h1 style="margin-top:0">${esc(o.n)} [${esc(o.tag)}]</h1>
+  <div class="grid"><div>Rango<b>${o.r}</b></div><div>Puntos<b>${fmt(L[1])}</b></div><div>Pueblos<b>${fmt(L[2])}</b></div><div>Miembros<b>${L[3]}</b></div></div>
+  <p class="sub">Desde el inicio del registro: puntos ${sg(L[1]-F[1])} · pueblos ${sg(L[2]-F[2])} · miembros ${sg(L[3]-F[3])}</p>
+  <h2>Evolución</h2>${chart(o,[[1,"Puntos"],[2,"Pueblos"],[3,"Miembros"]],id)}
+  <h2>Miembros (${mem.length})</h2><div class="wrap"><table><tr><th>Jugador</th><th>Rango</th><th>Puntos</th><th>Pueblos</th></tr>${mem.map(([k,p])=>{const s=last(p);return `<tr><td><a href="#p${k}">${esc(p.n)}</a></td><td>${p.r}</td><td>${fmt(s[1])}</td><td>${fmt(s[2])}</td></tr>`}).join("")}</table></div>
+  <h2>Cambios de puntos (con hora)</h2>${changes(o,"<th>Miembros</th>")}
+  <h2>Conquistas y pérdidas de sus miembros</h2>${conqTable(cq,id,ids)}`;
+  wire(id,showT);window.scrollTo(0,0);
+}
+</script>
+</body>
+</html>
