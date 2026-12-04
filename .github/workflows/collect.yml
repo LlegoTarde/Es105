@@ -1,7 +1,7 @@
 name: Guardar datos es105
 on:
   schedule:
-    - cron: "5 */3 * * *"
+    - cron: "7 * * * *"
   workflow_dispatch: {}
 permissions:
   contents: write
